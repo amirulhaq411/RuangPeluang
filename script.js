@@ -1,795 +1,342 @@
-document.addEventListener("DOMContentLoaded", () => {
-    // === Logika Universal Navigasi SPA via atribut [data-target] ===
-    const screens = document.querySelectorAll('.screen');
-    const navBtns = document.querySelectorAll('.nav-btn');
+/* ==========================================================================
+   RUANG PELUANG - MAIN INTERACTIVE LOGIC (SPA, SIMULASI, KUIS, REFLEKSI)
+   ========================================================================== */
 
-    function goToScreen(targetId) {
-        screens.forEach(s => s.classList.remove('active'));
-        const targetScreen = document.getElementById(targetId);
-        if (targetScreen) {
-            targetScreen.classList.add('active');
-            targetScreen.scrollTop = 0;
-            
-            if (targetId === 'screen-quiz') {
-            setTimeout(loadQuizQuestion, 50); // Beri jeda sepersekian detik agar DOM siap
-            }
-        }
+let namaSiswa = localStorage.getItem('rp_nama_siswa') || 'Pelajar Hebat';
 
-        // Sinkronisasi tombol Navbar atas
-        navBtns.forEach(btn => {
-            if (btn.getAttribute('data-target') === targetId) {
-                btn.classList.add('active');
-            } else {
-                btn.classList.remove('active');
-            }
-        });
+// ==========================================================================
+// 1. SISTEM NAVIGASI SPA (SIDEBAR, SUBMENU, TOPBAR, CARD, FOOTER)
+// ==========================================================================
+function navigateToScreen(targetId) {
+    if (!targetId) return;
+    const targetScreen = document.getElementById(targetId);
+    if (!targetScreen) return;
 
-        // ==========================================
-        // [MATHJAX] RENDER ULANG SAAT PINDAH HALAMAN
-        // ==========================================
-        // Sistem SPA hanya menyembunyikan div, MathJax mungkin tidak mendeteksi teks baru.
-        // typesetPromise() memaksa MathJax memindai ulang seluruh dokumen untuk mencari elemen matematika baru.
-        if (window.MathJax && typeof MathJax.typesetPromise === 'function') {
-            MathJax.typesetPromise().catch((err) => console.log(err));
-        }
+    // Ganti screen aktif
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    targetScreen.classList.add('active');
+    targetScreen.scrollTop = 0;
+
+    // Sinkronisasi status active di Sidebar utama
+    const modulScreens = ['screen-2', 'screen-3', 'screen-modul-3', 'screen-modul-4', 'screen-modul-5'];
+    document.querySelectorAll('.sidebar-menu .nav-btn').forEach(btn => {
+        const btnTarget = btn.getAttribute('data-target');
+        const isMatch = btnTarget === targetId || (btnTarget === 'screen-modules' && modulScreens.includes(targetId));
+        btn.classList.toggle('active', isMatch);
+    });
+
+    // Sinkronisasi Submenu Modul di Sidebar
+    document.querySelectorAll('.subnav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-target') === targetId);
+    });
+
+    // Sinkronisasi Topbar
+    document.querySelectorAll('.top-link').forEach(link => {
+        const lTarget = link.getAttribute('data-target');
+        const isMatch = lTarget === targetId || (lTarget === 'screen-modules' && modulScreens.includes(targetId));
+        link.classList.toggle('active', isMatch);
+    });
+
+    // Jalankan inisialisasi khusus saat layar tertentu dibuka
+    if (targetId === 'screen-3' && !simulasiChartInstance) {
+        initSimulasiChart();
+        acakIsiStoples();
+    }
+    if (targetId === 'screen-modul-3' && !komplemenChartInstance) {
+        initKomplemenChart();
+    }
+    if (targetId === 'screen-modul-4' && !daduMatrixInitialized) {
+        initMatriksDadu();
+    }
+    if (targetId === 'screen-modul-5' && !fhChartInstance) {
+        initFhChart();
+    }
+    if (targetId === 'screen-refleksi') {
+        muatDataRefleksi();
+    }
+    if (targetId === 'screen-quiz' && !quizStarted) {
+        mulaiKuis();
     }
 
-    // Tangkap semua elemen yang memiliki atribut data-target (termasuk kartu modul & tombol)
-    document.body.addEventListener('click', (e) => {
+    renderMathJaxSafe();
+}
+
+function renderMathJaxSafe() {
+    if (window.MathJax && MathJax.typesetPromise) {
+        MathJax.typesetPromise().catch(() => {});
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    // Delegasi klik untuk semua elemen yang memiliki atribut data-target
+    document.addEventListener('click', (e) => {
         const targetEl = e.target.closest('[data-target]');
         if (targetEl) {
-            const targetId = targetEl.getAttribute('data-target');
-            goToScreen(targetId);
+            const targetScreen = targetEl.getAttribute('data-target');
+            navigateToScreen(targetScreen);
         }
     });
 
-    // === FITUR BARU: Sistem Identitas Siswa (Local Storage) ===
-    const btnMulaiBelajar = document.getElementById('btn-mulai-belajar');
+    // Muat nama siswa jika tersimpan
+    updateTampilanNama();
+
+    const btnMulai = document.getElementById('btn-mulai-belajar');
     const inputNama = document.getElementById('input-nama-siswa');
     const errorNama = document.getElementById('error-nama');
-    const sapaanSiswa = document.getElementById('sapaan-siswa');
 
-    // Cek apakah nama sudah pernah disimpan sebelumnya saat web dibuka
-    if (localStorage.getItem('namaSiswaRuangPeluang')) {
-        let namaTersimpan = localStorage.getItem('namaSiswaRuangPeluang');
-        if (inputNama) inputNama.value = namaTersimpan;
-        if (sapaanSiswa) sapaanSiswa.innerText = `Halo, ${namaTersimpan}! Siap bereksplorasi?`;
+    if (localStorage.getItem('rp_nama_siswa') && inputNama) {
+        inputNama.value = localStorage.getItem('rp_nama_siswa');
     }
 
-    if (btnMulaiBelajar) {
-        btnMulaiBelajar.addEventListener('click', () => {
-            let nama = inputNama.value.trim();
-            if (nama === "") {
-                // Jika kosong, getarkan kotak input dan munculkan error
-                inputNama.classList.add('shake-error');
+    if (btnMulai) {
+        btnMulai.addEventListener('click', () => {
+            const val = inputNama.value.trim();
+            if (!val) {
                 errorNama.style.display = 'block';
-                setTimeout(() => inputNama.classList.remove('shake-error'), 500);
-            } else {
-                // Jika diisi, simpan ke memori browser dan pindah layar
-                localStorage.setItem('namaSiswaRuangPeluang', nama);
-                errorNama.style.display = 'none';
-                if (sapaanSiswa) sapaanSiswa.innerText = `Halo, ${nama}! Siap bereksplorasi?`;
-                goToScreen('screen-modules');
+                inputNama.classList.add('shake-error');
+                setTimeout(() => inputNama.classList.remove('shake-error'), 450);
+                return;
             }
+            errorNama.style.display = 'none';
+            namaSiswa = val;
+            localStorage.setItem('rp_nama_siswa', namaSiswa);
+            updateTampilanNama();
+            navigateToScreen('screen-modules');
         });
     }
 
+    // Inisialisasi fitur interaktif
+    initDragAndDropDadu();
+    initStoplesBola();
+    initKomplemenSlider();
+    initMatriksDadu();
+    initLabFrekuensiHarapan();
+    initRefleksiInteraktif();
+    mulaiKuis();
+});
 
-    // === Logika Drag and Drop (Screen 2: Ruang Sampel) ===
+function updateTampilanNama() {
+    const sapaan = document.getElementById('sapaan-siswa');
+    const rekapNama = document.getElementById('rekap-nama-siswa');
+    const certNama = document.getElementById('nama-sertifikat');
+    if (sapaan) sapaan.textContent = `Halo, ${namaSiswa}! 👋`;
+    if (rekapNama) rekapNama.textContent = namaSiswa;
+    if (certNama) certNama.textContent = namaSiswa;
+}
+
+// ==========================================================================
+// 2. SISTEM 3-TAB MODUL, STEP CARD & LATIHAN MANDIRI
+// ==========================================================================
+document.addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('.tab-btn');
+    if (tabBtn) {
+        const tabContainer = tabBtn.closest('.module-tabs');
+        const moduleName = tabContainer.getAttribute('data-module');
+        const targetTabId = tabBtn.getAttribute('data-tab');
+        switchModuleTab(moduleName, targetTabId);
+    }
+});
+
+function switchModuleTab(moduleName, targetTabId) {
+    const tabContainer = document.querySelector(`.module-tabs[data-module="${moduleName}"]`);
+    if (!tabContainer) return;
+
+    const parentScreen = tabContainer.closest('.screen');
+    tabContainer.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === targetTabId);
+    });
+
+    parentScreen.querySelectorAll('.tab-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.id === targetTabId);
+    });
+
+    // Pastikan chart ter-render rapi saat tab lab dibuka
+    if (targetTabId === 'm2-tab-lab' && !simulasiChartInstance) {
+        initSimulasiChart();
+        acakIsiStoples();
+    }
+    if (targetTabId === 'm3-tab-lab' && !komplemenChartInstance) {
+        initKomplemenChart();
+    }
+    if (targetTabId === 'm5-tab-lab' && !fhChartInstance) {
+        initFhChart();
+    }
+
+    renderMathJaxSafe();
+}
+
+function toggleStepCard(stepId) {
+    const card = document.getElementById(stepId);
+    if (card) card.classList.toggle('open');
+}
+
+function unlockAndOpenStep(stepId) {
+    const card = document.getElementById(stepId);
+    if (card) {
+        card.classList.add('unlocked', 'open');
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        renderMathJaxSafe();
+    }
+}
+
+function tampilContohM1(jenis, btnEl) {
+    document.querySelectorAll('#m1-contoh-group .pill-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+
+    const box = document.getElementById('m1-contoh-box');
+    if (!box) return;
+
+    const konten = {
+        koin: `<strong>Pelemparan 1 Keping Uang Logam:</strong><br>
+               • Ruang Sampel: $S = \\{\\text{Angka}, \\text{Gambar}\\}$ atau $S = \\{A, G\\}$<br>
+               • Titik Sampel: $A$ dan $G$ &nbsp;|&nbsp; Banyak anggota: $n(S) = 2$`,
+        dadu: `<strong>Pelemparan 1 Buah Dadu Bermata 6:</strong><br>
+               • Ruang Sampel: $S = \\{1, 2, 3, 4, 5, 6\\}$<br>
+               • Titik Sampel: $1, 2, 3, 4, 5,$ dan $6$ &nbsp;|&nbsp; Banyak anggota: $n(S) = 6$`,
+        huruf: `<strong>Pengambilan 1 Kartu Huruf dari Kata "MATA":</strong><br>
+               • Ruang Sampel: $S = \\{M, A_1, T, A_2\\}$<br>
+               • Banyak anggota: $n(S) = 4$ (huruf A ada 2 kartu berbeda)`
+    };
+
+    box.innerHTML = konten[jenis] || konten.koin;
+    renderMathJaxSafe();
+}
+
+function cekLatihanUmum(prefix, kunciJawaban, pembahasan) {
+    const inputEl = document.getElementById(`${prefix}-input`);
+    const feedbackEl = document.getElementById(`${prefix}-feedback`);
+    if (!inputEl || !feedbackEl) return;
+
+    const val = parseFloat(inputEl.value.replace(',', '.'));
+    feedbackEl.style.display = 'block';
+
+    if (isNaN(val)) {
+        feedbackEl.style.background = '#FEF2F2';
+        feedbackEl.style.color = '#B91C1C';
+        feedbackEl.style.border = '1.5px solid #FCA5A5';
+        feedbackEl.innerHTML = '⚠️ Masukkan angka jawabanmu terlebih dahulu.';
+        return;
+    }
+
+    if (Math.abs(val - kunciJawaban) < 0.005) {
+        feedbackEl.style.background = '#ECFDF5';
+        feedbackEl.style.color = '#065F46';
+        feedbackEl.style.border = '1.5px solid #6EE7B7';
+        feedbackEl.innerHTML = `✅ <strong>Tepat Sekali!</strong> ${pembahasan}`;
+    } else {
+        feedbackEl.style.background = '#FEF2F2';
+        feedbackEl.style.color = '#991B1B';
+        feedbackEl.style.border = '1.5px solid #FCA5A5';
+        feedbackEl.innerHTML = `❌ <strong>Belum tepat.</strong> Coba periksa kembali langkah perhitungannya!`;
+    }
+    renderMathJaxSafe();
+}
+
+// ==========================================================================
+// 3. MODUL 1 LAB: DRAG & DROP RUANG SAMPEL DADU
+// ==========================================================================
+function initDragAndDropDadu() {
     const draggables = document.querySelectorAll('.draggable');
     const dropZone = document.getElementById('drop-zone');
     const conclusionBox = document.getElementById('conclusion-box');
-    const placeholderText = document.querySelector('.placeholder-text');
+    if (!dropZone) return;
+
     let droppedCount = 0;
 
-    draggables.forEach(draggable => {
-        draggable.addEventListener('dragstart', () => {
-            draggable.classList.add('dragging');
+    draggables.forEach(item => {
+        item.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', item.id);
         });
-        draggable.addEventListener('dragend', () => {
-            draggable.classList.remove('dragging');
+
+        // Dukungan klik langsung untuk layar sentuh / HP
+        item.addEventListener('click', () => {
+            if (item.parentElement.id === 'drag-items') {
+                pindahkanKeDropZone(item);
+            }
         });
     });
 
-    if(dropZone) {
-        dropZone.addEventListener('dragover', e => {
-            e.preventDefault();
-            dropZone.classList.add('hovered');
-        });
-        dropZone.addEventListener('dragleave', () => {
-            dropZone.classList.remove('hovered');
-        });
-        dropZone.addEventListener('drop', e => {
-            e.preventDefault();
-            dropZone.classList.remove('hovered');
-            
-            const draggable = document.querySelector('.dragging');
-            if (draggable && draggable.parentElement !== dropZone) {
-                dropZone.appendChild(draggable);
-                droppedCount++;
-                if(placeholderText) placeholderText.style.display = 'none';
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('hovered');
+    });
 
-                if(droppedCount === 6) {
-                    conclusionBox.style.display = 'block';
-                    // [MATHJAX] Meminta MathJax hanya merender ulang isi conclusionBox saja agar performa browser tetap cepat
-                    if (window.MathJax) {
-                        MathJax.typesetPromise([conclusionBox]);
-                    }
-                }
-            }
-        });
-    }
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('hovered');
+    });
 
-    // === Logika Lab Simulasi (Screen 3) ===
-    let totalA = 0;
-    let totalG = 0;
-    let totalN = 0;
-
-    window.simulasiLempar = function(times) {
-        const coin = document.getElementById('the-coin');
-        if(!coin) return;
-        coin.classList.remove('flip-animation');
-        void coin.offsetWidth; 
-        coin.classList.add('flip-animation');
-
-        let a = 0;
-        let g = 0;
-        for(let i = 0; i < times; i++) {
-            if(Math.random() < 0.5) a++;
-            else g++;
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('hovered');
+        const id = e.dataTransfer.getData('text/plain');
+        const draggedEl = document.getElementById(id);
+        if (draggedEl && draggedEl.parentElement.id === 'drag-items') {
+            pindahkanKeDropZone(draggedEl);
         }
+    });
 
-        setTimeout(() => {
-            if (times === 1) {
-                coin.style.transform = (a === 1) ? "rotateY(0deg)" : "rotateY(180deg)";
-            } else {
-                coin.style.transform = "rotateY(0deg)";
-            }
-        }, 600);
+    function pindahkanKeDropZone(el) {
+        const placeholder = dropZone.querySelector('.placeholder-text');
+        if (placeholder) placeholder.remove();
 
-        totalA += a;
-        totalG += g;
-        totalN += times;
-        updateDashboard();
-    }
+        dropZone.appendChild(el);
+        droppedCount++;
 
-    window.resetSimulasi = function() {
-        totalA = 0;
-        totalG = 0;
-        totalN = 0;
-        const coin = document.getElementById('the-coin');
-        if(coin) coin.style.transform = "rotateY(0deg)";
-        const conc = document.getElementById('simulasi-conclusion');
-        if(conc) conc.style.display = 'none';
-        updateDashboard();
-    }
-
-    function updateDashboard() {
-        const cA = document.getElementById('count-A');
-        const cG = document.getElementById('count-G');
-        const tN = document.getElementById('total-N');
-        if(!cA) return;
-
-        cA.innerText = totalA;
-        cG.innerText = totalG;
-        tN.innerText = totalN;
-
-        let freqA = totalN === 0 ? 0 : (totalA / totalN).toFixed(2);
-        let freqG = totalN === 0 ? 0 : (totalG / totalN).toFixed(2);
-
-        // ==========================================
-        // [MATHJAX] UPDATE RUMUS PECAHAN DINAMIS
-        // ==========================================
-        // Memasukkan hasil hitungan JavaScript ke dalam format LaTeX (\frac) sebagai teks biasa dulu.
-        document.getElementById('freq-A').innerText = `\\(\\frac{${totalA}}{${totalN}} = ${freqA}\\)`;
-        document.getElementById('freq-G').innerText = `\\(\\frac{${totalG}}{${totalN}} = ${freqG}\\)`;
-
-        // Lalu panggil MathJax agar mengubah teks tersebut menjadi rumus visual secara instan.
-        if (window.MathJax && typeof MathJax.typesetPromise === 'function') {
-            MathJax.typesetPromise([document.getElementById('freq-A'), document.getElementById('freq-G')]);
-        }
-
-        if (simulasiChartInstance) {
-            simulasiChartInstance.data.datasets[0].data = [totalA, totalG];
-            simulasiChartInstance.update();
-        }
-
-        if (totalN >= 100) {
-            const conclusion = document.getElementById('simulasi-conclusion');
-            if (conclusion && conclusion.style.display === 'none') {
-                conclusion.style.display = 'block';
-                if (window.MathJax) MathJax.typesetPromise([conclusion]);
-            }
+        if (droppedCount >= 6 && conclusionBox) {
+            conclusionBox.style.display = 'block';
+            renderMathJaxSafe();
         }
     }
+}
 
-    // === Logika Screen 4 (Peluang Teoretik Interaktif) ===
-    let correctBlue = 0;
-    let correctTotal = 0;
-    let foundBlue = 0; // BAGIAN BARU: Melacak bola biru yang sudah diklik
-
-    function generateBalls() {
-        const container = document.getElementById('ball-container');
-        if(!container) return;
-        container.innerHTML = ''; // Kosongkan stoples
-        
-        // Reset seluruh data input setiap kali bola diacak
-        foundBlue = 0;
-        const inputA = document.getElementById('input-nA');
-        const inputS = document.getElementById('input-nS');
-        const feedback = document.getElementById('teori-feedback');
-        if (inputA) inputA.value = '';
-        if (inputS) inputS.value = '';
-        if (feedback) feedback.style.display = 'none';
-        if (inputA) inputA.classList.remove('shake-error');
-        if (inputS) inputS.classList.remove('shake-error');
-        
-        correctTotal = Math.floor(Math.random() * 5) + 5;
-        correctBlue = Math.floor(Math.random() * (correctTotal - 1)) + 1;
-        let redBalls = correctTotal - correctBlue;
-
-        let colors = [];
-        for(let i=0; i<correctBlue; i++) colors.push('#3498DB'); // Biru
-        for(let i=0; i<redBalls; i++) colors.push('#E74C3C'); // Merah
-        colors.sort(() => Math.random() - 0.5); 
-
-        let ballIndex = 0;
-        for(let row = 0; row < 3; row++) {
-            for(let col = 0; col < 3; col++) {
-                if(ballIndex < correctTotal) {
-                    let cx = 65 + (col * 35) + (Math.random() * 10 - 5);
-                    let cy = 215 - (row * 35) + (Math.random() * 8 - 4);
-                    
-                    // ==========================================
-                    // [SVG] GENERASI BOLA SVG INTERAKTIF
-                    // ==========================================
-                    let circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-                    circle.setAttribute("cx", cx);
-                    circle.setAttribute("cy", cy);
-                    circle.setAttribute("r", 17);
-                    circle.setAttribute("fill", colors[ballIndex]);
-                    
-                    // MENAMBAHKAN ATRIBUT INTERAKTIF (Untuk fitur klik)
-                    circle.setAttribute("class", "interactive-ball");
-                    circle.setAttribute("data-color", colors[ballIndex]); 
-                    
-                    // Event Listener saat bola SVG diklik langsung di dalam stoples
-                    circle.addEventListener('click', function() {
-                        if (this.getAttribute('data-color') === '#3498DB') {
-                            // Jika Biru dan belum pernah diklik
-                            if (!this.classList.contains('ball-selected')) {
-                                this.classList.add('ball-selected');
-                                foundBlue++;
-                                
-                                // Auto-fill nilai n(A) ke kolom input
-                                if(inputA) {
-                                    inputA.value = foundBlue;
-                                    inputA.classList.remove('input-pop');
-                                    void inputA.offsetWidth; // Memicu reflow animasi CSS pop
-                                    inputA.classList.add('input-pop');
-                                }
-                            }
-                        } else {
-                            // Jika Merah diklik (Berikan efek error bergetar)
-                            this.classList.remove('ball-error');
-                            void this.offsetWidth; 
-                            this.classList.add('ball-error');
-                        }
-                    });
-
-                    let highlight = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-                    highlight.setAttribute("cx", cx - 5);
-                    highlight.setAttribute("cy", cy - 5);
-                    highlight.setAttribute("r", 5);
-                    highlight.setAttribute("fill", "rgba(255,255,255,0.4)");
-                    highlight.style.pointerEvents = "none"; // Agar efek klik tembus ke objek utama di bawahnya
-                    
-                    container.appendChild(circle);
-                    container.appendChild(highlight);
-                    ballIndex++;
-                }
-            }
-        }
-    }
-
-    generateBalls();
-
-    // Event Listener untuk Tombol Acak Ulang Stoples
-    const btnAcakBola = document.getElementById('btn-acak-bola');
-    if (btnAcakBola) {
-        btnAcakBola.addEventListener('click', () => {
-            generateBalls(); // Panggil ulang fungsi pembuat bola SVG
-        });
-    }
-
-    const btnCekTeori = document.getElementById('btn-cek-teori');
-    if(btnCekTeori) {
-        btnCekTeori.addEventListener('click', () => {
-            const inputA = document.getElementById('input-nA');
-            const inputS = document.getElementById('input-nS');
-            const feedback = document.getElementById('teori-feedback');
-            const solution = document.getElementById('teori-solution');
-            
-            let valA = parseInt(inputA.value);
-            let valS = parseInt(inputS.value);
-            
-            inputA.classList.remove('shake-error');
-            inputS.classList.remove('shake-error');
-            
-            if (valA === correctBlue && valS === correctTotal) {
-                feedback.style.display = 'block';
-                // [MATHJAX] Menyisipkan jawaban benar dengan sintaks pecahan blok $$
-                solution.innerHTML = `$$P(\\text{Biru}) = \\frac{${correctBlue}}{${correctTotal}}$$`;
-                if(window.MathJax && typeof MathJax.typesetPromise === 'function') MathJax.typesetPromise([solution]);
-            } else {
-                feedback.style.display = 'none';
-                if (valA !== correctBlue) inputA.classList.add('shake-error');
-                if (valS !== correctTotal) inputS.classList.add('shake-error');
-            }
-        });
-    }
-
-    // === Logika Modul 3 (Peluang Komplemen) ===
-    const slider = document.getElementById('komplemen-slider');
-    const sliderVal = document.getElementById('slider-val');
-    const barA = document.getElementById('bar-A');
-    const barAc = document.getElementById('bar-Ac');
-    const formulaDisplay = document.getElementById('formula-display');
-
-    if(slider) {
-        slider.addEventListener('input', (e) => {
-            let val = parseInt(e.target.value);
-            let pA = val / 100;
-            let pAc = (100 - val) / 100;
-
-            sliderVal.innerText = pA.toFixed(2);
-            
-            // Memperbarui potongan grafik donat secara real-time dari pergeseran slider
-            if (komplemenChartInstance) {
-                komplemenChartInstance.data.datasets[0].data = [val, 100 - val];
-                komplemenChartInstance.update();
-            }
-
-            if (window.MathJax && typeof MathJax.typesetPromise === 'function') {
-                MathJax.typesetPromise([formulaDisplay]);
-            }
-        });
-    }
-
-    // === LOGIKA MODUL 4 (Ruang Sampel Dua Dadu & Misi Tantangan) ===
-    const matrixTable = document.getElementById('dadu-matrix');
-    let markedCount = 0;
-
-    if (matrixTable) {
-        let html = '<tr><th>/</th>';
-        for(let j=1; j<=6; j++) html += `<th>${j}</th>`;
-        html += '</tr>';
-
-        for(let i=1; i<=6; i++) {
-            html += `<tr><th>${i}</th>`;
-            for(let j=1; j<=6; j++) {
-                html += `<td class="matrix-cell" id="cell-${i}-${j}">(${i},${j})</td>`;
-            }
-            html += '</tr>';
-        }
-        matrixTable.innerHTML = html;
-    }
-
-    const btnLemparDadu = document.getElementById('btn-lempar-dadu');
-    const pblBox = document.getElementById('pbl-challenge-box');
-
-    if (btnLemparDadu) {
-        btnLemparDadu.addEventListener('click', () => {
-            let d1 = Math.floor(Math.random() * 6) + 1;
-            let d2 = Math.floor(Math.random() * 6) + 1;
-
-            const box1 = document.getElementById('dadu-1-box');
-            const box2 = document.getElementById('dadu-2-box');
-            if(box1) box1.innerText = d1;
-            if(box2) box2.innerText = d2;
-
-            let cellId = `cell-${d1}-${d2}`;
-            let cell = document.getElementById(cellId);
-            
-            if(cell && !cell.classList.contains('marked')) {
-                cell.classList.add('marked');
-                markedCount++;
-                const counter = document.getElementById('matrix-counter');
-                if(counter) counter.innerText = `Titik sampel ditemukan: ${markedCount} dari 36`;
-
-                // [CHART.JS] Tambahkan data ke grafik sesuai jumlah dadu (d1 + d2)
-                let jumlahDadu = d1 + d2;
-                dataJumlahDadu[jumlahDadu - 2]++; // Dikurangi 2 karena index array mulai dari 0 (untuk jumlah 2)
-                if (daduChartInstance) daduChartInstance.update();
-
-                if (markedCount === 36 && pblBox) {
-                    pblBox.style.display = 'block';
-                }
-            }
-        });
-    }
-
-    const btnResetDadu = document.getElementById('btn-reset-dadu');
-    if (btnResetDadu) {
-        btnResetDadu.addEventListener('click', () => {
-            markedCount = 0;
-            // [CHART.JS] Kosongkan kembali grafik
-            dataJumlahDadu.fill(0);
-            if(daduChartInstance) daduChartInstance.update();
-            const box1 = document.getElementById('dadu-1-box');
-            const box2 = document.getElementById('dadu-2-box');
-            if(box1) box1.innerText = '🎲';
-            if(box2) box2.innerText = '🎲';
-            
-            const counter = document.getElementById('matrix-counter');
-            if(counter) counter.innerText = `Titik sampel ditemukan: 0 dari 36`;
-            
-            if(pblBox) pblBox.style.display = 'none';
-            const feedback = document.getElementById('tantangan-feedback');
-            if(feedback) feedback.innerText = '';
-            const inputTantangan = document.getElementById('input-tantangan');
-            if(inputTantangan) inputTantangan.value = '';
-            
-            const cells = document.querySelectorAll('.matrix-cell');
-            cells.forEach(c => c.classList.remove('marked'));
-        });
-    }
-
-    const btnCekTantangan = document.getElementById('btn-cek-tantangan');
-    if (btnCekTantangan) {
-        btnCekTantangan.addEventListener('click', () => {
-            const inputVal = parseInt(document.getElementById('input-tantangan').value);
-            const feedback = document.getElementById('tantangan-feedback');
-            
-            if(feedback) {
-                feedback.style.marginTop = "12px";
-                feedback.style.fontSize = "0.95rem";
-                
-                if (inputVal === 6) {
-                    feedback.style.color = "#27AE60";
-                    // ==========================================
-                    // [MATHJAX] MENYISIPKAN JAWABAN PECAHAN DAN HIMPUNAN
-                    // ==========================================
-                    feedback.innerHTML = "🎉 Benar sekali! Ada 6 titik sampel yang jumlahnya 7: \\((1,6), (2,5), (3,4), (4,3), (5,2), (6,1)\\).<br>Maka peluangnya adalah $$P(\\text{Jumlah 7}) = \\frac{6}{36} = \\frac{1}{6}$$";
-                    
-                    if(window.MathJax && typeof MathJax.typesetPromise === 'function') MathJax.typesetPromise([feedback]);
-                } else {
-                    feedback.style.color = "#C0392B";
-                    feedback.innerHTML = "❌ Kurang tepat. Coba hitung lagi diagonal titik sampel yang menghasilkan jumlah 7 pada tabel matriks di atas!";
-                }
-            }
-        });
-    }
-
-    // === LOGIKA MODUL 5 (Frekuensi Harapan) ===
-    const sliderPercobaan = document.getElementById('fh-percobaan');
-    const valPercobaan = document.getElementById('val-percobaan');
-    const btnHitungFh = document.getElementById('btn-hitung-fh');
-    const fhOutputText = document.getElementById('fh-output-text');
-    const fhFormulaDisplay = document.getElementById('fh-formula-display');
-
-    // [MODUL 5] Logika Slider Percobaan
-    if (sliderPercobaan && valPercobaan) {
-        sliderPercobaan.addEventListener('input', (e) => {
-            let n = parseInt(e.target.value);
-            valPercobaan.innerText = n;
-            
-            let fh = n / 6; 
-            if (fhChartInstance) {
-                // Saat slider digeser, perbarui HANYA garis merah (Harapan).
-                // Batang biru (Hasil nyata) dikosongkan lagi meminta siswa untuk klik simulasi.
-                fhChartInstance.data.datasets[0].data = [fh, fh, fh, fh, fh, fh];
-                fhChartInstance.data.datasets[1].data = [0, 0, 0, 0, 0, 0]; 
-                fhChartInstance.update();
-            }
-            if(fhOutputText) fhOutputText.innerHTML = "Klik tombol simulasi untuk melihat hasil!";
-        });
-    }
-
-    // [MODUL 5] Logika Tombol Simulasi Nyata
-    if (btnHitungFh) {
-        btnHitungFh.addEventListener('click', () => {
-            let n = parseInt(sliderPercobaan.value);
-            let fh = n / 6;
-
-            // MESIN PENGACAK DADU (Melahirkan data empirik)
-            let hasilSimulasi = [0, 0, 0, 0, 0, 0];
-            for(let i = 0; i < n; i++) {
-                let mataDadu = Math.floor(Math.random() * 6); // Menghasilkan 0 sampai 5
-                hasilSimulasi[mataDadu]++;
-            }
-
-            // Memasukkan hasil acak ke grafik batang biru
-            if (fhChartInstance) {
-                fhChartInstance.data.datasets[1].data = hasilSimulasi;
-                fhChartInstance.update();
-            }
-
-            if (fhOutputText) {
-                // Penjelasan Dinamis Hukum Bilangan Besar
-                fhOutputText.innerHTML = `<div style="font-size:1.1rem; color:#4A5568; line-height:1.5; font-weight:normal;">
-                    Secara teori, setiap sisi diharapkan muncul <strong>${fh.toFixed(1)}</strong> kali.<br>
-                    Namun pada kenyataannya, hasilnya berfluktuasi.<br><br>
-                    <span style="color:var(--accent-color); font-weight:bold; font-size:1.05rem;">Coba geser percobaan ke 600x!</span> Batang biru (hasil nyata) akan semakin merata dan mendekati garis merah (harapan).
-                </div>`;
-            }
-        });
-    }
-
-    if (window.MathJax && typeof MathJax.typesetPromise === 'function' && fhFormulaDisplay) {
-        MathJax.typesetPromise([fhFormulaDisplay]);
-    }
-
-    // === LOGIKA KUIS INTERAKTIF ===
-    const quizData = [
-        // --- MODUL 1: Ruang Sampel & Titik Sampel ---
-        {
-            question: "Himpunan semua hasil yang mungkin terjadi dari suatu percobaan disebut...",
-            options: ["Titik Sampel", "Ruang Sampel", "Kejadian", "Peluang"],
-            correct: 1,
-            explanation: "Ruang sampel adalah himpunan semua hasil yang mungkin (semesta), sedangkan titik sampel adalah anggota dari ruang sampel."
-        },
-        {
-            question: "Berapa banyak titik sampel dari pelemparan sebuah uang logam dan sebuah dadu secara bersamaan?",
-            options: ["8", "10", "12", "16"],
-            correct: 2,
-            explanation: "Koin memiliki 2 titik sampel (A, G) dan dadu memiliki 6. Total ruang sampel = 2 x 6 = 12."
-        },
-        {
-            question: "Jika tiga keping uang logam dilempar bersama-sama, banyaknya anggota ruang sampel adalah...",
-            options: ["6", "8", "9", "12"],
-            correct: 1,
-            explanation: "Rumus ruang sampel koin adalah 2^n. Untuk 3 koin, maka 2^3 = 2 x 2 x 2 = 8 titik sampel."
-        },
-        {
-            question: "Terdapat sebuah kantong berisi huruf penyusun kata 'PELUANG'. Jika diambil 1 huruf secara acak, manakah yang merupakan titik sampel huruf vokal?",
-            options: ["{P, L, N, G}", "{E, U, A}", "{P, E, L, U}", "{A, N, G}"],
-            correct: 1,
-            explanation: "Huruf vokal (A, I, U, E, O) pada kata P-E-L-U-A-N-G adalah E, U, dan A."
-        },
-
-        // --- MODUL 2: Peluang Empirik & Teoretik ---
-        {
-            question: "Peluang empirik didapatkan berdasarkan...",
-            options: ["Rumus matematika", "Tebakan", "Hasil percobaan nyata", "Luas ruang sampel"],
-            correct: 2,
-            explanation: "Peluang empirik (frekuensi relatif) didapatkan dari perbandingan antara banyak kejadian yang muncul dengan total percobaan nyata yang dilakukan."
-        },
-        {
-            question: "Sebuah dadu dilempar sekali. Berapa peluang teoretik munculnya mata dadu prima?",
-            options: ["1/6", "1/3", "1/2", "2/3"],
-            correct: 2,
-            explanation: "Mata dadu prima adalah 2, 3, 5 (ada 3). Maka peluangnya P = 3/6 = 1/2."
-        },
-        {
-            question: "Tono melempar koin 50 kali. Ternyata sisi Angka muncul 20 kali. Berapa peluang empirik munculnya sisi Gambar?",
-            options: ["20/50", "30/50", "10/50", "40/50"],
-            correct: 1,
-            explanation: "Jika angka muncul 20 kali, maka gambar muncul 50 - 20 = 30 kali. Peluang empirik gambar = 30/50."
-        },
-        {
-            question: "Dalam stoples terdapat 4 bola merah, 5 bola biru, dan 3 bola kuning. Peluang terambilnya bola biru adalah...",
-            options: ["5/12", "4/12", "3/12", "5/8"],
-            correct: 0,
-            explanation: "Total seluruh bola n(S) = 4 + 5 + 3 = 12. Bola biru n(Biru) = 5. Peluangnya = 5/12."
-        },
-
-        // --- MODUL 3: Peluang Komplemen ---
-        {
-            question: "Jika nilai peluang suatu kejadian adalah P(A), maka peluang kejadian tersebut TIDAK terjadi (komplemennya) adalah...",
-            options: ["P(A) + 1", "P(A) - 1", "1 - P(A)", "P(A) * 0"],
-            correct: 2,
-            explanation: "Jumlah peluang kejadian dan komplemennya selalu 1. Maka P(A') = 1 - P(A)."
-        },
-        {
-            question: "Peluang Budi lulus ujian adalah 0,85. Berapa peluang Budi tidak lulus ujian?",
-            options: ["0,05", "0,15", "0,25", "1,85"],
-            correct: 1,
-            explanation: "Peluang tidak lulus = 1 - Peluang lulus = 1 - 0,85 = 0,15."
-        },
-        {
-            question: "Sebuah dadu dilempar sekali. Berapakah peluang muncul mata dadu yang BUKAN angka 6?",
-            options: ["1/6", "4/6", "5/6", "1"],
-            correct: 2,
-            explanation: "Peluang muncul angka 6 adalah 1/6. Maka peluang komplemennya (BUKAN 6) adalah 1 - (1/6) = 5/6."
-        },
-        {
-            question: "Peluang besok turun hujan adalah 30%. Persentase peluang besok cuaca cerah (tidak hujan) adalah...",
-            options: ["30%", "50%", "70%", "100%"],
-            correct: 2,
-            explanation: "Peluang komplemen dalam persentase = 100% - 30% = 70%."
-        },
-
-        // --- MODUL 4: Ruang Sampel Dua Objek ---
-        {
-            question: "Dua buah dadu dilemparkan secara bersamaan. Total seluruh kemungkinan hasil n(S) adalah...",
-            options: ["12", "24", "36", "48"],
-            correct: 2,
-            explanation: "Satu dadu memiliki 6 sisi. Jika ada 2 dadu, ruang sampelnya adalah 6 x 6 = 36 titik sampel."
-        },
-        {
-            question: "Dari pelemparan dua buah dadu, berapakah peluang munculnya mata dadu kembar (sama)?",
-            options: ["1/36", "1/12", "1/6", "1/4"],
-            correct: 2,
-            explanation: "Mata dadu kembar ada 6 pasang: (1,1), (2,2), (3,3), (4,4), (5,5), (6,6). Peluangnya = 6/36 = 1/6."
-        },
-        {
-            question: "Peluang munculnya jumlah kedua mata dadu sama dengan 10 adalah...",
-            options: ["2/36", "3/36", "4/36", "5/36"],
-            correct: 1,
-            explanation: "Pasangan yang berjumlah 10 adalah: (4,6), (5,5), dan (6,4). Ada 3 titik sampel, peluangnya = 3/36."
-        },
-        {
-            question: "Dua mata uang logam dilempar bersama-sama. Peluang muncul minimal 1 sisi Angka adalah...",
-            options: ["1/4", "2/4", "3/4", "4/4"],
-            correct: 2,
-            explanation: "Titik sampel 2 koin: (A,A), (A,G), (G,A), (G,G). Yang memuat minimal 1 Angka ada 3, peluangnya = 3/4."
-        },
-
-        // --- MODUL 5: Frekuensi Harapan ---
-        {
-            question: "Frekuensi harapan diperoleh dengan cara mengalikan...",
-            options: ["Peluang dengan titik sampel", "Peluang dengan banyak percobaan", "Ruang sampel dengan banyak percobaan", "Kejadian A dengan Kejadian B"],
-            correct: 1,
-            explanation: "Rumus Frekuensi Harapan Fh(A) = P(A) x n (banyaknya percobaan yang dilakukan)."
-        },
-        {
-            question: "Sebuah koin dilempar sebanyak 200 kali. Berapa kali frekuensi harapan munculnya sisi Gambar?",
-            options: ["50 kali", "100 kali", "150 kali", "200 kali"],
-            correct: 1,
-            explanation: "Peluang sisi Gambar pada koin = 1/2. FH = 1/2 x 200 = 100 kali."
-        },
-        {
-            question: "Sebuah dadu dilempar sebanyak 120 kali. Frekuensi harapan munculnya mata dadu ganjil adalah...",
-            options: ["20 kali", "40 kali", "60 kali", "80 kali"],
-            correct: 2,
-            explanation: "Peluang mata dadu ganjil (1,3,5) adalah 3/6 atau 1/2. FH = 1/2 x 120 = 60 kali."
-        },
-        {
-            question: "Peluang suatu mesin pembuat roti menghasilkan roti yang bantat/cacat adalah 0,02. Jika mesin memproduksi 1.000 roti, berapa perkiraan roti yang cacat?",
-            options: ["2 buah", "20 buah", "200 buah", "980 buah"],
-            correct: 1,
-            explanation: "FH roti cacat = P(Cacat) x Banyak Produksi = 0,02 x 1000 = 20 buah."
-        }
-    ];
-
-    let currentQuizIndex = 0;
-    let quizScore = 0;
-
-    var quizQuestionEl = document.getElementById('quiz-question');
-    var quizOptionsEl = document.getElementById('quiz-options');
-    var quizProgressEl = document.getElementById('quiz-progress');
-    var quizScoreBadge = document.getElementById('quiz-score-badge');
-    var quizFeedbackEl = document.getElementById('quiz-feedback');
-    var btnNextQuiz = document.getElementById('btn-next-quiz');
-    var quizContainer = document.getElementById('quiz-container');
-    var quizResultScreen = document.getElementById('quiz-result-screen');
-    var finalScoreText = document.getElementById('final-score-text');
-    var btnRestartQuiz = document.getElementById('btn-restart-quiz');
-
-    function loadQuizQuestion() {
-        if (quizQuestionEl && currentQuizIndex < quizData.length) {
-            let currentQ = quizData[currentQuizIndex];
-            if(quizProgressEl) quizProgressEl.innerText = `Soal ${currentQuizIndex + 1} dari ${quizData.length}`;
-            if(quizQuestionEl) quizQuestionEl.innerText = currentQ.question;
-            if(quizFeedbackEl) quizFeedbackEl.innerText = "";
-            if(btnNextQuiz) btnNextQuiz.style.display = "none";
-            
-            if(quizOptionsEl) {
-                quizOptionsEl.innerHTML = "";
-                currentQ.options.forEach((opt, idx) => {
-                    let btn = document.createElement('button');
-                    btn.style.cssText = "padding: 12px 15px; text-align: left; background: #F8FBFE; border: 2px solid #DCE4EC; border-radius: 10px; font-size: 1rem; cursor: pointer; transition: all 0.2s;";
-                    btn.innerText = opt;
-                    btn.addEventListener('click', () => selectQuizAnswer(idx, btn));
-                    quizOptionsEl.appendChild(btn);
-                });
-            }
-        } else if (quizContainer && quizResultScreen) {
-            quizContainer.style.display = "none";
-            quizResultScreen.style.display = "block";
-            // Pastikan pembaginya selalu / 100
-            if(finalScoreText) finalScoreText.innerText = `${quizScore} / 100`;
-            
-            // FITUR BARU: Mengambil nama dari Local Storage untuk ditaruh di sertifikat
-            const namaSertifikat = document.getElementById('nama-sertifikat');
-            let namaTersimpan = localStorage.getItem('namaSiswaRuangPeluang') || "Pelajar Hebat";
-            if (namaSertifikat) namaSertifikat.innerText = namaTersimpan;
-        }
-    }
-
-    function selectQuizAnswer(selectedIndex, selectedBtn) {
-        let currentQ = quizData[currentQuizIndex];
-        const allOptionBtns = quizOptionsEl.querySelectorAll('button');
-        
-        allOptionBtns.forEach(b => b.style.pointerEvents = "none");
-
-        if (selectedIndex === currentQ.correct) {
-            selectedBtn.style.background = "#E8F8F5";
-            selectedBtn.style.borderColor = "#27AE60";
-            selectedBtn.style.color = "#27AE60";
-            selectedBtn.style.fontWeight = "bold";
-            if(quizFeedbackEl) {
-                quizFeedbackEl.style.color = "#27AE60";
-                quizFeedbackEl.innerHTML = `🎉 Benar! ${currentQ.explanation}`;
-            }
-            // Ubah penambahan skor menjadi 5 poin per soal
-            quizScore += 5;
-            if(quizScoreBadge) quizScoreBadge.innerText = `Skor: ${quizScore}`;
-        } else {
-            selectedBtn.style.background = "#FDEDEC";
-            selectedBtn.style.borderColor = "#C0392B";
-            selectedBtn.style.color = "#C0392B";
-            selectedBtn.style.fontWeight = "bold";
-            allOptionBtns[currentQ.correct].style.background = "#E8F8F5";
-            allOptionBtns[currentQ.correct].style.borderColor = "#27AE60";
-            
-            if(quizFeedbackEl) {
-                quizFeedbackEl.style.color = "#C0392B";
-                quizFeedbackEl.innerHTML = `❌ Kurang tepat. ${currentQ.explanation}`;
-            }
-        }
-
-        if(btnNextQuiz) btnNextQuiz.style.display = "block";
-    }
-
-    if (btnNextQuiz) {
-        btnNextQuiz.addEventListener('click', () => {
-            currentQuizIndex++;
-            loadQuizQuestion();
-        });
-    }
-
-    if (btnRestartQuiz) {
-        btnRestartQuiz.addEventListener('click', () => {
-            currentQuizIndex = 0;
-            quizScore = 0;
-            if(quizScoreBadge) quizScoreBadge.innerText = `Skor: 0`;
-            if(quizContainer) quizContainer.style.display = "block";
-            if(quizResultScreen) quizResultScreen.style.display = "none";
-            loadQuizQuestion();
-        });
-    }
-    if (typeof loadQuizQuestion === 'function') {
-        loadQuizQuestion();
-    }
-
-    // FITUR BARU: Tombol Cetak PDF
-    const btnCetakHasil = document.getElementById('btn-cetak-hasil');
-    if (btnCetakHasil) {
-        btnCetakHasil.addEventListener('click', () => {
-            window.print(); // Memanggil fungsi cetak bawaan browser
-        });
-    }
-
-});
-
-// === INISIALISASI CHART.JS UNTUK LAB SIMULASI KOIN ===
+// ==========================================================================
+// 4. MODUL 2 LAB: SIMULASI KOIN EMPIRIK & STOPLES BOLA TEORETIK
+// ==========================================================================
+let countA = 0;
+let countG = 0;
 let simulasiChartInstance = null;
+
+function pilihLabM2(mode) {
+    const subEmp = document.getElementById('m2-sub-empirik');
+    const subTeo = document.getElementById('m2-sub-teoretik');
+    const btnEmp = document.getElementById('btn-sub-empirik');
+    const btnTeo = document.getElementById('btn-sub-teoretik');
+
+    if (mode === 'empirik') {
+        subEmp.style.display = 'flex';
+        subTeo.style.display = 'none';
+        btnEmp.classList.add('active');
+        btnTeo.classList.remove('active');
+    } else {
+        subEmp.style.display = 'none';
+        subTeo.style.display = 'flex';
+        btnEmp.classList.remove('active');
+        btnTeo.classList.add('active');
+        acakIsiStoples();
+    }
+    renderMathJaxSafe();
+}
 
 function initSimulasiChart() {
     const ctx = document.getElementById('simulasiChart');
     if (!ctx) return;
+    if (simulasiChartInstance) simulasiChartInstance.destroy();
 
     simulasiChartInstance = new Chart(ctx, {
         type: 'bar',
         data: {
             labels: ['Angka (A)', 'Gambar (G)'],
             datasets: [{
-                label: 'Banyak Muncul',
+                label: 'Frekuensi Relatif (fr)',
                 data: [0, 0],
-                backgroundColor: ['#6E9CEB', '#FFAB5E'],
-                borderWidth: 2,
-                borderRadius: 8
+                backgroundColor: ['#0EA5E9', '#F59E0B'],
+                borderRadius: 10
             }]
         },
         options: {
             responsive: true,
             scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: { precision: 0 }
-                }
+                y: { beginAtZero: true, max: 1 }
             },
             plugins: {
                 legend: { display: false }
@@ -798,115 +345,780 @@ function initSimulasiChart() {
     });
 }
 
-// Jalankan fungsi pembuatan grafik saat halaman siap
-initSimulasiChart();
+function simulasiLempar(jumlah) {
+    const coin = document.getElementById('the-coin');
+    if (coin) {
+        coin.classList.remove('flip-animation');
+        void coin.offsetWidth;
+        coin.classList.add('flip-animation');
+    }
 
-// === INISIALISASI CHART.JS UNTUK MODUL 3 (PELUANG KOMPLEMEN) ===
+    for (let i = 0; i < jumlah; i++) {
+        if (Math.random() < 0.5) countA++;
+        else countG++;
+    }
+
+    const total = countA + countG;
+    const freqA = total > 0 ? (countA / total) : 0;
+    const freqG = total > 0 ? (countG / total) : 0;
+
+    document.getElementById('count-A').textContent = countA;
+    document.getElementById('count-G').textContent = countG;
+    document.getElementById('freq-A').textContent = freqA.toFixed(3);
+    document.getElementById('freq-G').textContent = freqG.toFixed(3);
+    document.getElementById('total-N').textContent = total;
+
+    if (!simulasiChartInstance) initSimulasiChart();
+    if (simulasiChartInstance) {
+        simulasiChartInstance.data.datasets[0].data = [freqA.toFixed(3), freqG.toFixed(3)];
+        simulasiChartInstance.update();
+    }
+
+    const concl = document.getElementById('simulasi-conclusion');
+    if (total >= 30 && concl) {
+        concl.style.display = 'block';
+    }
+}
+
+function resetSimulasi() {
+    countA = 0;
+    countG = 0;
+    document.getElementById('count-A').textContent = '0';
+    document.getElementById('count-G').textContent = '0';
+    document.getElementById('freq-A').textContent = '0';
+    document.getElementById('freq-G').textContent = '0';
+    document.getElementById('total-N').textContent = '0';
+    if (simulasiChartInstance) {
+        simulasiChartInstance.data.datasets[0].data = [0, 0];
+        simulasiChartInstance.update();
+    }
+    const concl = document.getElementById('simulasi-conclusion');
+    if (concl) concl.style.display = 'none';
+}
+
+// Stoples Bola Teoretik
+let targetBolaBiru = 0;
+let targetTotalBola = 0;
+let bolaBiruTerpilih = 0;
+
+function initStoplesBola() {
+    const btnAcak = document.getElementById('btn-acak-bola');
+    const btnCek = document.getElementById('btn-cek-teori');
+
+    if (btnAcak) btnAcak.addEventListener('click', acakIsiStoples);
+    if (btnCek) {
+        btnCek.addEventListener('click', () => {
+            const inA = parseInt(document.getElementById('input-nA').value, 10);
+            const inS = parseInt(document.getElementById('input-nS').value, 10);
+            const fb = document.getElementById('teori-feedback');
+            const sol = document.getElementById('teori-solution');
+
+            if (inA === targetBolaBiru && inS === targetTotalBola) {
+                fb.style.display = 'block';
+                sol.innerHTML = `$$P(\\text{Biru}) = \\frac{n(\\text{Biru})}{n(S)} = \\frac{${targetBolaBiru}}{${targetTotalBola}} = ${(targetBolaBiru / targetTotalBola).toFixed(2)}$$`;
+                renderMathJaxSafe();
+            } else {
+                btnCek.classList.add('shake-error');
+                setTimeout(() => btnCek.classList.remove('shake-error'), 400);
+                alert(`Belum tepat! Pastikan semua bola biru (${targetBolaBiru}) sudah diklik dan hitung total seluruh bola (${targetTotalBola}) di dalam stoples.`);
+            }
+        });
+    }
+    acakIsiStoples();
+}
+
+function acakIsiStoples() {
+    const container = document.getElementById('ball-container');
+    if (!container) return;
+
+    container.innerHTML = '';
+    bolaBiruTerpilih = 0;
+    document.getElementById('input-nA').value = '';
+    document.getElementById('input-nS').value = '';
+    const fb = document.getElementById('teori-feedback');
+    if (fb) fb.style.display = 'none';
+
+    targetTotalBola = Math.floor(Math.random() * 5) + 8; // 8 - 12 bola
+    targetBolaBiru = Math.floor(Math.random() * 4) + 3; // 3 - 6 bola biru
+
+    const warnaList = [];
+    for (let i = 0; i < targetBolaBiru; i++) warnaList.push('biru');
+    for (let i = targetBolaBiru; i < targetTotalBola; i++) warnaList.push('merah');
+    warnaList.sort(() => Math.random() - 0.5);
+
+    const posisi = [
+        [45, 210], [80, 212], [115, 210], [150, 212],
+        [40, 175], [75, 178], [110, 175], [148, 178],
+        [52, 140], [90, 142], [128, 140], [160, 145]
+    ];
+
+    warnaList.forEach((warna, idx) => {
+        const [cx, cy] = posisi[idx];
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', cx);
+        circle.setAttribute('cy', cy);
+        circle.setAttribute('r', '15');
+        circle.setAttribute('fill', warna === 'biru' ? '#0EA5E9' : '#EF4444');
+        circle.classList.add('interactive-ball');
+
+        circle.addEventListener('click', () => {
+            if (warna === 'biru') {
+                if (!circle.classList.contains('ball-selected')) {
+                    circle.classList.add('ball-selected');
+                    bolaBiruTerpilih++;
+                    document.getElementById('input-nA').value = bolaBiruTerpilih;
+                }
+            } else {
+                circle.classList.add('ball-error');
+                setTimeout(() => circle.classList.remove('ball-error'), 400);
+            }
+        });
+
+        container.appendChild(circle);
+    });
+}
+
+// ==========================================================================
+// 5. MODUL 3 LAB: PELUANG KOMPLEMEN (SLIDER & DONAT)
+// ==========================================================================
 let komplemenChartInstance = null;
 
 function initKomplemenChart() {
     const ctx = document.getElementById('komplemenChart');
     if (!ctx) return;
+    if (komplemenChartInstance) komplemenChartInstance.destroy();
 
     komplemenChartInstance = new Chart(ctx, {
         type: 'doughnut',
         data: {
-            labels: ["Peluang Terjadi P(A)", "Komplemen P(A')"],
+            labels: ['Terjadi P(A)', "Komplemen P(A')"],
             datasets: [{
-                data: [40, 60], // Sesuai dengan nilai awal slider (40%)
-                backgroundColor: ['#6E9CEB', '#FFAB5E'],
+                data: [0.4, 0.6],
+                backgroundColor: ['#0EA5E9', '#F59E0B'],
                 borderWidth: 2,
-                hoverOffset: 5
+                borderColor: '#FFFFFF'
             }]
         },
         options: {
             responsive: true,
-            plugins: {
-                legend: { position: 'bottom' }
-            },
-            animation: {
-                animateScale: true,
-                animateRotate: true
-            }
+            cutout: '62%'
         }
     });
 }
 
-// Jalankan pembuatan grafik
-initKomplemenChart();
+function initKomplemenSlider() {
+    const slider = document.getElementById('komplemen-slider');
+    const valLabel = document.getElementById('slider-val');
+    const formulaDisplay = document.getElementById('formula-display');
+    if (!slider) return;
 
-// === INISIALISASI CHART.JS UNTUK MODUL 4 (DUA DADU) ===
+    slider.addEventListener('input', () => {
+        const pA = parseInt(slider.value, 10) / 100;
+        const pAc = 1 - pA;
+        if (valLabel) valLabel.textContent = pA.toFixed(2);
+        if (formulaDisplay) {
+            formulaDisplay.innerHTML = `$$${pA.toFixed(2)} + ${pAc.toFixed(2)} = 1$$`;
+            renderMathJaxSafe();
+        }
+        if (!komplemenChartInstance) initKomplemenChart();
+        if (komplemenChartInstance) {
+            komplemenChartInstance.data.datasets[0].data = [pA.toFixed(2), pAc.toFixed(2)];
+            komplemenChartInstance.update();
+        }
+    });
+}
+
+// ==========================================================================
+// 6. MODUL 4 LAB: MATRIKS RUANG SAMPEL 2 DADU (6x6)
+// ==========================================================================
+let daduMatrixInitialized = false;
+let foundPairs = new Set();
+let sumCounts = Array(13).fill(0);
 let daduChartInstance = null;
-let dataJumlahDadu = new Array(11).fill(0); // Array untuk menampung jumlah dadu (2 sampai 12)
 
-function initDaduChart() {
-    const ctx = document.getElementById('daduChart');
-    if (!ctx) return;
+function initMatriksDadu() {
+    const table = document.getElementById('dadu-matrix');
+    if (!table) return;
+    daduMatrixInitialized = true;
 
-    daduChartInstance = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
-            datasets: [{
-                label: 'Frekuensi Muncul',
-                data: dataJumlahDadu,
-                backgroundColor: '#FFAB5E', // Warna oranye aksen
-                borderRadius: 4
-            }]
-        },
-        options: {
-            responsive: true,
-            scales: {
-                y: { beginAtZero: true, ticks: { stepSize: 1 } }
-            },
-            plugins: { legend: { display: false } }
+    let html = '<thead><tr><th>D1\\D2</th>';
+    for (let c = 1; c <= 6; c++) html += `<th>${c}</th>`;
+    html += '</tr></thead><tbody>';
+
+    for (let r = 1; r <= 6; r++) {
+        html += `<tr><th>${r}</th>`;
+        for (let c = 1; c <= 6; c++) {
+            html += `<td class="matrix-cell" id="cell-${r}-${c}">(${r},${c})</td>`;
         }
-    });
+        html += '</tr>';
+    }
+    html += '</tbody>';
+    table.innerHTML = html;
+
+    const chartCtx = document.getElementById('daduChart');
+    if (chartCtx) {
+        if (daduChartInstance) daduChartInstance.destroy();
+        daduChartInstance = new Chart(chartCtx, {
+            type: 'bar',
+            data: {
+                labels: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
+                datasets: [{
+                    label: 'Frekuensi Jumlah Mata Dadu',
+                    data: Array(11).fill(0),
+                    backgroundColor: '#0EA5E9',
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+            }
+        });
+    }
+
+    const btnLempar = document.getElementById('btn-lempar-dadu');
+    const btnReset = document.getElementById('btn-reset-dadu');
+    const btnTantangan = document.getElementById('btn-cek-tantangan');
+
+    if (btnLempar) {
+        btnLempar.onclick = () => {
+            // Lempar hingga menemukan pasangan baru agar siswa tidak jenuh menunggu sel terakhir
+            let d1, d2, key;
+            if (foundPairs.size < 36) {
+                do {
+                    d1 = Math.floor(Math.random() * 6) + 1;
+                    d2 = Math.floor(Math.random() * 6) + 1;
+                    key = `${d1}-${d2}`;
+                } while (foundPairs.has(key) && foundPairs.size > 25);
+            } else {
+                d1 = Math.floor(Math.random() * 6) + 1;
+                d2 = Math.floor(Math.random() * 6) + 1;
+                key = `${d1}-${d2}`;
+            }
+
+            document.getElementById('dadu-1-box').textContent = d1;
+            document.getElementById('dadu-2-box').textContent = d2;
+
+            if (!foundPairs.has(key)) {
+                foundPairs.add(key);
+                const cell = document.getElementById(`cell-${key}`);
+                if (cell) cell.classList.add('marked');
+                sumCounts[d1 + d2]++;
+            }
+
+            document.getElementById('matrix-counter').textContent = `Titik sampel ditemukan: ${foundPairs.size} dari 36`;
+
+            if (daduChartInstance) {
+                daduChartInstance.data.datasets[0].data = sumCounts.slice(2);
+                daduChartInstance.update();
+            }
+
+            if (foundPairs.size >= 36) {
+                const box = document.getElementById('pbl-challenge-box');
+                if (box) box.style.display = 'block';
+            }
+        };
+    }
+
+    if (btnReset) {
+        btnReset.onclick = () => {
+            foundPairs.clear();
+            sumCounts = Array(13).fill(0);
+            document.querySelectorAll('.matrix-cell').forEach(c => c.classList.remove('marked'));
+            document.getElementById('matrix-counter').textContent = 'Titik sampel ditemukan: 0 dari 36';
+            document.getElementById('dadu-1-box').textContent = '🎲';
+            document.getElementById('dadu-2-box').textContent = '🎲';
+            const box = document.getElementById('pbl-challenge-box');
+            if (box) box.style.display = 'none';
+            if (daduChartInstance) {
+                daduChartInstance.data.datasets[0].data = Array(11).fill(0);
+                daduChartInstance.update();
+            }
+        };
+    }
+
+    if (btnTantangan) {
+        btnTantangan.onclick = () => {
+            const ans = parseInt(document.getElementById('input-tantangan').value, 10);
+            const fb = document.getElementById('tantangan-feedback');
+            if (ans === 6) {
+                fb.style.color = '#16A34A';
+                fb.innerHTML = '✅ Tepat! Pasangannya adalah (1,6), (2,5), (3,4), (4,3), (5,2), dan (6,1), sehingga $P(\\text{Jumlah } 7) = \\frac{6}{36} = \\frac{1}{6}$.';
+            } else {
+                fb.style.color = '#DC2626';
+                fb.innerHTML = '❌ Belum tepat. Perhatikan garis diagonal pada tabel matriks yang jumlahnya 7!';
+            }
+            renderMathJaxSafe();
+        };
+    }
 }
 
-// Jalankan pembuatan grafik
-initDaduChart();
-
-// === INISIALISASI CHART.JS UNTUK MODUL 5 (FREKUENSI HARAPAN VS KENYATAAN) ===
+// ==========================================================================
+// 7. MODUL 5: KONSEP BERTAHAP & LAB FREKUENSI HARAPAN
+// ==========================================================================
+let objekFhAktif = 'dadu';
 let fhChartInstance = null;
+
+function cekPolaFh(n, btnEl) {
+    document.querySelectorAll('#m5-pola-buttons .pill-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+
+    const hasil = n / 6;
+    const box = document.getElementById('m5-pola-hasil');
+    const btnNext = document.getElementById('btn-ke-step-3');
+    if (box) {
+        box.style.display = 'block';
+        box.innerHTML = `Jika dilempar <strong>$n = ${n}$ kali</strong>, harapan muncul mata dadu 6 adalah:<br>
+        $$F_h = \\frac{1}{6} \\times ${n} = \\mathbf{${hasil}\\text{ kali}}$$`;
+    }
+    if (btnNext) btnNext.style.display = 'inline-flex';
+    renderMathJaxSafe();
+}
+
+function setObjekFh(jenis, btnEl) {
+    objekFhAktif = jenis;
+    document.querySelectorAll('#m5-objek-group .pill-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+    updatePreviewFh();
+}
+
+function updatePreviewFh() {
+    const slider = document.getElementById('fh-percobaan');
+    const valSpan = document.getElementById('val-percobaan');
+    const liveBox = document.getElementById('fh-formula-live');
+    if (!slider) return;
+
+    const n = parseInt(slider.value, 10);
+    if (valSpan) valSpan.textContent = n;
+
+    let pembagi = 6;
+    let labelP = '\\frac{1}{6}';
+    if (objekFhAktif === 'koin') { pembagi = 2; labelP = '\\frac{1}{2}'; }
+    if (objekFhAktif === 'roda') { pembagi = 4; labelP = '\\frac{1}{4}'; }
+
+    const target = (n / pembagi).toFixed(0);
+    if (liveBox) {
+        liveBox.innerHTML = `$F_h = ${labelP} \\times ${n} = \\mathbf{${target}}$ kali per sisi`;
+        renderMathJaxSafe();
+    }
+}
 
 function initFhChart() {
     const ctx = document.getElementById('fhChart');
     if (!ctx) return;
+    if (fhChartInstance) fhChartInstance.destroy();
 
     fhChartInstance = new Chart(ctx, {
-        type: 'bar', // Tipe dasar
+        type: 'bar',
         data: {
-            labels: ['Mata 1', 'Mata 2', 'Mata 3', 'Mata 4', 'Mata 5', 'Mata 6'],
+            labels: ['Sisi 1', 'Sisi 2', 'Sisi 3', 'Sisi 4', 'Sisi 5', 'Sisi 6'],
             datasets: [
                 {
-                    type: 'line', // Grafik Garis untuk Teori
-                    label: 'Target Harapan (Teori)',
-                    data: [10, 10, 10, 10, 10, 10], // Nilai awal saat n=60
-                    borderColor: '#E74C3C',
-                    backgroundColor: '#E74C3C',
-                    borderWidth: 3,
-                    borderDash: [5, 5], // Membuat garis putus-putus
-                    fill: false,
-                    tension: 0,
-                    order: 1 // Muncul di depan
+                    label: 'Hasil Percobaan Nyata',
+                    data: [0, 0, 0, 0, 0, 0],
+                    backgroundColor: '#0EA5E9',
+                    borderRadius: 8
                 },
                 {
-                    type: 'bar', // Grafik Batang untuk Kenyataan Simulasi
-                    label: 'Hasil Simulasi (Nyata)',
-                    data: [0, 0, 0, 0, 0, 0], // Awalnya kosong sebelum tombol ditekan
-                    backgroundColor: '#6E9CEB',
-                    borderRadius: 4,
-                    order: 2 // Muncul di belakang garis
+                    label: 'Frekuensi Harapan (Fh)',
+                    data: [10, 10, 10, 10, 10, 10],
+                    type: 'line',
+                    borderColor: '#EF4444',
+                    borderWidth: 3,
+                    pointRadius: 4,
+                    fill: false
                 }
             ]
         },
         options: {
             responsive: true,
-            scales: { y: { beginAtZero: true } },
-            plugins: { legend: { display: true, position: 'bottom' } }
+            scales: { y: { beginAtZero: true } }
         }
     });
 }
 
-initFhChart();
+function initLabFrekuensiHarapan() {
+    const slider = document.getElementById('fh-percobaan');
+    const btnRun = document.getElementById('btn-hitung-fh');
+
+    if (slider) slider.addEventListener('input', updatePreviewFh);
+    if (btnRun) {
+        btnRun.addEventListener('click', () => {
+            const n = parseInt(slider.value, 10);
+            let labels = ['Sisi 1', 'Sisi 2', 'Sisi 3', 'Sisi 4', 'Sisi 5', 'Sisi 6'];
+            if (objekFhAktif === 'koin') labels = ['Angka (A)', 'Gambar (G)'];
+            if (objekFhAktif === 'roda') labels = ['Merah', 'Biru', 'Hijau', 'Kuning'];
+
+            const jumlahSisi = labels.length;
+            const hasilNyata = Array(jumlahSisi).fill(0);
+            for (let i = 0; i < n; i++) {
+                hasilNyata[Math.floor(Math.random() * jumlahSisi)]++;
+            }
+
+            const harapan = n / jumlahSisi;
+            const garisHarapan = Array(jumlahSisi).fill(harapan);
+
+            if (!fhChartInstance) initFhChart();
+            if (fhChartInstance) {
+                fhChartInstance.data.labels = labels;
+                fhChartInstance.data.datasets[0].data = hasilNyata;
+                fhChartInstance.data.datasets[1].data = garisHarapan;
+                fhChartInstance.update();
+            }
+
+            const out = document.getElementById('fh-output-text');
+            if (out) {
+                out.innerHTML = `Dari <strong>${n} kali percobaan</strong>, frekuensi harapan teoretis tiap hasil adalah <strong>${harapan} kali</strong> (garis merah). Terlihat bahwa batang hasil percobaan nyata tersebar berdekatan di sekitar nilai harapannya!`;
+            }
+        });
+    }
+}
+
+function cekLatihanFh(nomor, kunci) {
+    cekLatihanUmum(`m5-lat${nomor}`, kunci,
+        nomor === 1
+            ? '$F_h(G) = P(G) \\times n = \\frac{1}{2} \\times 150 = 75\\text{ kali}$.'
+            : '$F_h = 0,8 \\times 40 = 32\\text{ kali}$.'
+    );
+}
+
+// ==========================================================================
+// 8. PETA KONSEP INTERAKTIF
+// ==========================================================================
+const dataPetaKonsep = {
+    1: {
+        title: '1. Ruang Sampel ($S$) & Titik Sampel',
+        desc: 'Setiap percobaan acak memiliki himpunan semua hasil yang mungkin disebut <strong>Ruang Sampel ($S$)</strong>, sedangkan setiap anggota tunggalnya disebut <strong>Titik Sampel</strong>.',
+        formula: 'Contoh 1 Dadu: $S = \\{1, 2, 3, 4, 5, 6\\} \\implies n(S) = 6$',
+        target: 'screen-2',
+        btnText: 'Lihat Materi Modul 1 ➡️'
+    },
+    2: {
+        title: '2. Peluang Empirik & Peluang Teoretik',
+        desc: '<strong>Peluang Empirik</strong> dihitung dari rasio kemunculan pada percobaan nyata, sedangkan <strong>Peluang Teoretik</strong> membandingkan titik sampel kejadian dengan ruang sampel.',
+        formula: '$$P(A) = \\frac{n(A)}{n(S)}$$',
+        target: 'screen-3',
+        btnText: 'Lihat Materi Modul 2 ➡️'
+    },
+    3: {
+        title: '3. Peluang Komplemen ($A\'$)',
+        desc: 'Kejadian $A$ (terjadi) dan $A\'$ (tidak terjadi) saling melengkapi sehingga jumlah peluang keduanya selalu sama dengan 1.',
+        formula: '$$P(A) + P(A\') = 1 \\iff P(A\') = 1 - P(A)$$',
+        target: 'screen-modul-3',
+        btnText: 'Lihat Materi Modul 3 ➡️'
+    },
+    4: {
+        title: '4. Ruang Sampel Dua Objek',
+        desc: 'Jika dua percobaan dilakukan bersamaan, total titik sampelnya adalah hasil kali banyak kemungkinan masing-masing objek dan dapat disusun dalam tabel matriks.',
+        formula: '$$n(S) = m \\times k \\quad (\\text{Contoh 2 Dadu: } 6 \\times 6 = 36)$$',
+        target: 'screen-modul-4',
+        btnText: 'Lihat Materi Modul 4 ➡️'
+    },
+    5: {
+        title: '5. Frekuensi Harapan ($F_h$)',
+        desc: 'Frekuensi harapan memperkirakan berapa kali suatu kejadian diharapkan muncul apabila percobaan dilakukan sebanyak $n$ kali.',
+        formula: '$$F_h(A) = P(A) \\times n$$',
+        target: 'screen-modul-5',
+        btnText: 'Lihat Materi Modul 5 ➡️'
+    }
+};
+
+function pilihNodeKonsep(nomor, nodeEl) {
+    document.querySelectorAll('.concept-node').forEach(n => n.classList.remove('active'));
+    if (nodeEl) nodeEl.classList.add('active');
+
+    const info = dataPetaKonsep[nomor];
+    if (!info) return;
+
+    document.getElementById('cd-title').innerHTML = info.title;
+    document.getElementById('cd-desc').innerHTML = info.desc;
+    document.getElementById('cd-formula').innerHTML = info.formula;
+    const btnGo = document.getElementById('cd-btn-go');
+    btnGo.setAttribute('data-target', info.target);
+    btnGo.innerHTML = info.btnText;
+
+    renderMathJaxSafe();
+}
+
+// ==========================================================================
+// 9. REFLEKSI SKALA 3-LEVEL & REKAP SKOR
+// ==========================================================================
+function initRefleksiInteraktif() {
+    const scaleList = document.getElementById('refleksi-scale-list');
+    const btnSimpan = document.getElementById('btn-simpan-refleksi');
+
+    if (scaleList) {
+        scaleList.addEventListener('click', (e) => {
+            const pill = e.target.closest('.scale-pill');
+            if (!pill) return;
+
+            const row = pill.closest('.ref-scale-row');
+            row.querySelectorAll('.scale-pill').forEach(p => p.classList.remove('active'));
+            pill.classList.add('active');
+        });
+    }
+
+    if (btnSimpan) {
+        btnSimpan.addEventListener('click', () => {
+            const skalaData = {};
+            document.querySelectorAll('.ref-scale-row').forEach(row => {
+                const mod = row.getAttribute('data-mod');
+                const activePill = row.querySelector('.scale-pill.active');
+                if (activePill) skalaData[mod] = activePill.getAttribute('data-val');
+            });
+
+            const catatan = document.getElementById('input-catatan-refleksi').value;
+            localStorage.setItem('rp_refleksi_skala', JSON.stringify(skalaData));
+            localStorage.setItem('rp_refleksi_catatan', catatan);
+
+            const status = document.getElementById('status-simpan-refleksi');
+            if (status) {
+                status.style.display = 'inline';
+                setTimeout(() => { status.style.display = 'none'; }, 3000);
+            }
+        });
+    }
+
+    muatDataRefleksi();
+}
+
+function muatDataRefleksi() {
+    updateTampilanNama();
+
+    const skorTersimpan = localStorage.getItem('rp_skor_kuis');
+    const skorEl = document.getElementById('rekap-skor-kuis');
+    if (skorEl) {
+        skorEl.textContent = skorTersimpan !== null ? `${skorTersimpan} / 100` : 'Belum dikerjakan';
+    }
+
+    const skalaTersimpan = JSON.parse(localStorage.getItem('rp_refleksi_skala') || '{}');
+    document.querySelectorAll('.ref-scale-row').forEach(row => {
+        const mod = row.getAttribute('data-mod');
+        const val = skalaTersimpan[mod];
+        if (val) {
+            row.querySelectorAll('.scale-pill').forEach(p => {
+                p.classList.toggle('active', p.getAttribute('data-val') === val);
+            });
+        }
+    });
+
+    const catatanEl = document.getElementById('input-catatan-refleksi');
+    if (catatanEl) {
+        catatanEl.value = localStorage.getItem('rp_refleksi_catatan') || '';
+    }
+}
+
+// ==========================================================================
+// 10. KUIS EVALUASI (20 SOAL LENGKAP) & SERTIFIKAT
+// ==========================================================================
+const bankSoalKuis = [
+    {
+        q: '1. Himpunan semua hasil yang mungkin terjadi dari suatu percobaan acak disebut...',
+        options: ['Titik Sampel', 'Ruang Sampel', 'Frekuensi Harapan', 'Kejadian Majemuk'],
+        answer: 1
+    },
+    {
+        q: '2. Banyak anggota ruang sampel $n(S)$ pada pelemparan sebuah dadu bermata 6 adalah...',
+        options: ['2', '4', '6', '12'],
+        answer: 2
+    },
+    {
+        q: '3. Pada pelemparan 1 keping uang logam, titik sampel yang mungkin muncul adalah...',
+        options: ['1 dan 2', 'Angka dan Gambar', 'Merah dan Biru', 'Genap dan Ganjil'],
+        answer: 1
+    },
+    {
+        q: '4. Dalam sebuah kantong terdapat 12 kelereng bernomor 1 sampai 12. Jika diambil satu secara acak, nilai $n(S)$ adalah...',
+        options: ['6', '10', '12', '24'],
+        answer: 2
+    },
+    {
+        q: '5. Pada pelemparan sebuah dadu, banyak titik sampel munculnya mata dadu bilangan prima adalah...',
+        options: ['2', '3', '4', '5'],
+        answer: 1
+    },
+    {
+        q: '6. Sebuah koin dilempar 50 kali dan muncul sisi Angka sebanyak 28 kali. Peluang empirik munculnya sisi Angka adalah...',
+        options: ['0,28', '0,50', '0,56', '0,72'],
+        answer: 2
+    },
+    {
+        q: '7. Sebuah dadu dilempar sekali. Peluang teoretik munculnya mata dadu faktor dari 6 adalah...',
+        options: ['$\\frac{1}{6}$', '$\\frac{2}{6}$', '$\\frac{3}{6}$', '$\\frac{4}{6}$'],
+        answer: 3
+    },
+    {
+        q: '8. Dalam kotak terdapat 5 bola merah, 3 bola kuning, dan 2 bola hijau. Peluang terambilnya bola kuning secara acak adalah...',
+        options: ['$\\frac{2}{10}$', '$\\frac{3}{10}$', '$\\frac{5}{10}$', '$\\frac{3}{7}$'],
+        answer: 1
+    },
+    {
+        q: '9. Jika suatu percobaan dilakukan berulang kali dalam jumlah yang sangat besar, nilai peluang empirik akan mendekati...',
+        options: ['0', '1', 'Peluang Teoretik', 'Frekuensi Harapan'],
+        answer: 2
+    },
+    {
+        q: '10. Nilai peluang suatu kejadian yang mustahil terjadi adalah...',
+        options: ['0', '0,5', '1', '-1'],
+        answer: 0
+    },
+    {
+        q: '11. Jika peluang hujan pada sore hari adalah $0,32$, maka peluang tidak hujan pada sore hari adalah...',
+        options: ['0,32', '0,58', '0,68', '0,78'],
+        answer: 2
+    },
+    {
+        q: '12. Hubungan yang benar antara peluang kejadian $P(A)$ dan komplemennya $P(A\')$ adalah...',
+        options: ['$P(A) - P(A\') = 1$', '$P(A) + P(A\') = 1$', '$P(A) \\times P(A\') = 1$', '$P(A) = P(A\')$'],
+        answer: 1
+    },
+    {
+        q: '13. Sebuah dadu dilempar sekali. Peluang munculnya mata dadu bukan kelipatan 3 adalah...',
+        options: ['$\\frac{1}{6}$', '$\\frac{2}{6}$', '$\\frac{4}{6}$', '$\\frac{5}{6}$'],
+        answer: 2
+    },
+    {
+        q: '14. Banyak anggota ruang sampel pada pelemparan dua keping uang logam secara bersamaan adalah...',
+        options: ['2', '4', '6', '8'],
+        answer: 1
+    },
+    {
+        q: '15. Banyak anggota ruang sampel pada pelemparan sebuah koin dan sebuah dadu secara bersamaan adalah...',
+        options: ['6', '8', '12', '36'],
+        answer: 2
+    },
+    {
+        q: '16. Pada pelemparan dua buah dadu bersamaan, banyak titik sampel munculnya mata dadu berjumlah 7 adalah...',
+        options: ['5', '6', '7', '12'],
+        answer: 1
+    },
+    {
+        q: '17. Dua keping uang logam dilempar bersama-sama. Peluang munculnya satu Angka dan satu Gambar adalah...',
+        options: ['$\\frac{1}{4}$', '$\\frac{2}{4}$', '$\\frac{3}{4}$', '$1$'],
+        answer: 1
+    },
+    {
+        q: '18. Sebuah dadu dilempar sebanyak 120 kali. Frekuensi harapan munculnya mata dadu bernomor genap adalah...',
+        options: ['20 kali', '40 kali', '60 kali', '80 kali'],
+        answer: 2
+    },
+    {
+        q: '19. Peluang seorang siswa lulus ujian adalah $0,85$. Jika ada 200 siswa yang mengikuti ujian, banyak siswa yang diharapkan lulus adalah...',
+        options: ['150 siswa', '170 siswa', '180 siswa', '185 siswa'],
+        answer: 1
+    },
+    {
+        q: '20. Dua dadu dilempar bersama sebanyak 72 kali. Frekuensi harapan munculnya mata dadu kembar adalah...',
+        options: ['6 kali', '12 kali', '18 kali', '36 kali'],
+        answer: 1
+    }
+];
+
+let currentQuizIdx = 0;
+let quizScore = 0;
+let quizStarted = false;
+
+function mulaiKuis() {
+    quizStarted = true;
+    currentQuizIdx = 0;
+    quizScore = 0;
+
+    const container = document.getElementById('quiz-container');
+    const resultScreen = document.getElementById('quiz-result-screen');
+    if (container) container.style.display = 'block';
+    if (resultScreen) resultScreen.style.display = 'none';
+
+    tampilkanSoalKuis();
+}
+
+function tampilkanSoalKuis() {
+    const soal = bankSoalKuis[currentQuizIdx];
+    if (!soal) return;
+
+    document.getElementById('quiz-progress').textContent = `Soal ${currentQuizIdx + 1} dari ${bankSoalKuis.length}`;
+    document.getElementById('quiz-score-badge').textContent = `Skor: ${quizScore}`;
+    document.getElementById('quiz-question').innerHTML = soal.q;
+    document.getElementById('quiz-feedback').innerHTML = '';
+
+    const btnNext = document.getElementById('btn-next-quiz');
+    btnNext.style.display = 'none';
+    btnNext.textContent = currentQuizIdx === bankSoalKuis.length - 1 ? 'Lihat Sertifikat Hasil 🏆' : 'Soal Berikutnya ➡️';
+
+    const optionsDiv = document.getElementById('quiz-options');
+    optionsDiv.innerHTML = '';
+
+    const hurufOpsi = ['A', 'B', 'C', 'D'];
+    soal.options.forEach((optText, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-outline';
+        btn.style.cssText = 'text-align: left; padding: 14px 18px; font-size: 1rem; display: flex; align-items: center; gap: 10px;';
+        btn.innerHTML = `<strong style="color: var(--primary-color);">${hurufOpsi[idx]}.</strong> <span>${optText}</span>`;
+
+        btn.addEventListener('click', () => pilihJawabanKuis(idx, btn));
+        optionsDiv.appendChild(btn);
+    });
+
+    renderMathJaxSafe();
+}
+
+function pilihJawabanKuis(selectedIdx, selectedBtn) {
+    const soal = bankSoalKuis[currentQuizIdx];
+    const allBtns = document.querySelectorAll('#quiz-options button');
+    const feedback = document.getElementById('quiz-feedback');
+
+    allBtns.forEach(b => b.disabled = true);
+
+    if (selectedIdx === soal.answer) {
+        quizScore += 5;
+        selectedBtn.style.background = '#ECFDF5';
+        selectedBtn.style.borderColor = '#10B981';
+        selectedBtn.style.color = '#065F46';
+        feedback.style.color = '#16A34A';
+        feedback.textContent = '✅ Jawabanmu Benar! (+5 Poin)';
+    } else {
+        selectedBtn.style.background = '#FEF2F2';
+        selectedBtn.style.borderColor = '#EF4444';
+        selectedBtn.style.color = '#991B1B';
+
+        const correctBtn = allBtns[soal.answer];
+        if (correctBtn) {
+            correctBtn.style.background = '#ECFDF5';
+            correctBtn.style.borderColor = '#10B981';
+            correctBtn.style.color = '#065F46';
+        }
+        feedback.style.color = '#DC2626';
+        feedback.textContent = '❌ Kurang tepat. Perhatikan jawaban yang ditandai hijau!';
+    }
+
+    document.getElementById('quiz-score-badge').textContent = `Skor: ${quizScore}`;
+    document.getElementById('btn-next-quiz').style.display = 'block';
+}
+
+document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'btn-next-quiz') {
+        currentQuizIdx++;
+        if (currentQuizIdx < bankSoalKuis.length) {
+            tampilkanSoalKuis();
+        } else {
+            selesaiKuis();
+        }
+    }
+    if (e.target && e.target.id === 'btn-restart-quiz') {
+        mulaiKuis();
+    }
+    if (e.target && e.target.id === 'btn-cetak-hasil') {
+        window.print();
+    }
+});
+
+function selesaiKuis() {
+    document.getElementById('quiz-container').style.display = 'none';
+    const resultScreen = document.getElementById('quiz-result-screen');
+    resultScreen.style.display = 'block';
+
+    document.getElementById('nama-sertifikat').textContent = namaSiswa;
+    document.getElementById('final-score-text').textContent = quizScore;
+
+    localStorage.setItem('rp_skor_kuis', quizScore);
+}
